@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>お出かけ・旅行しおりアプリ（フル機能版）</title>
+  <title>お出かけ・旅行しおりアプリ（共有コード対応）</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -318,8 +318,7 @@
       white-space: nowrap;
     }
 
-    /* 予算バー */
-    .budget-box {
+    .budget-box, .split-box, .share-box {
       background-color: var(--bg);
       border: 1px solid var(--border);
       border-radius: 8px;
@@ -366,17 +365,6 @@
       transition: width 0.2s, background-color 0.2s;
     }
 
-    /* 割り勘ミニ電卓 */
-    .split-box {
-      background-color: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
     .split-result {
       font-size: 0.95rem;
       font-weight: 700;
@@ -385,9 +373,23 @@
 
     #freeMemo {
       width: 100%;
-      min-height: 140px;
+      min-height: 120px;
       resize: vertical;
       line-height: 1.5;
+    }
+
+    #shareCodeBox {
+      width: 100%;
+      min-height: 76px;
+      resize: vertical;
+      font-size: 0.78rem;
+      line-height: 1.4;
+    }
+
+    .share-msg {
+      font-size: 0.8rem;
+      color: var(--success);
+      min-height: 1.2em;
     }
 
     .empty-msg {
@@ -511,6 +513,26 @@
 
       <textarea id="freeMemo" placeholder="電車の番線、ロッカーの場所、集合メモなどを自由に書けます..." oninput="saveAll()"></textarea>
     </section>
+
+    <!-- 6. 友達とデータ共有 -->
+    <section class="card">
+      <div class="card-header">
+        <h2>🔗 友達とデータ共有</h2>
+        <span class="badge">コード連携</span>
+      </div>
+
+      <div class="share-box">
+        <div style="font-size: 0.82rem; color: var(--muted); font-weight: 700;">
+          共有コード（コピーして送る／貼り付けて読み込む）
+        </div>
+        <textarea id="shareCodeBox" placeholder="「共有コードを作成」を押すか、友達から受け取ったコードをここに貼り付けてください..."></textarea>
+        <div class="add-form">
+          <button type="button" class="primary" onclick="exportShareCode()">共有コードを作成＆コピー</button>
+          <button type="button" onclick="importShareCode()">コードを画面に読み込む</button>
+        </div>
+        <div class="share-msg" id="shareMsg"></div>
+      </div>
+    </section>
   </main>
 
   <script>
@@ -546,15 +568,18 @@
         }
       } catch (e) {}
 
-      document.getElementById("tripTitle").value = state.title;
-      document.getElementById("tripDate").value = state.tripDate || "";
-      document.getElementById("budgetInput").value = state.budget || "";
-      document.getElementById("freeMemo").value = state.memo || "";
-
+      applyStateToInputs();
       renderAll();
       updateClock();
       setInterval(updateClock, 1000);
     });
+
+    function applyStateToInputs() {
+      document.getElementById("tripTitle").value = state.title || defaultData.title;
+      document.getElementById("tripDate").value = state.tripDate || "";
+      document.getElementById("budgetInput").value = state.budget || "";
+      document.getElementById("freeMemo").value = state.memo || "";
+    }
 
     function saveAll() {
       state.title = document.getElementById("tripTitle").value;
@@ -566,6 +591,60 @@
 
     function escapeHtml(s) {
       return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    // --- 共有コード書き出し＆読み込み ---
+    function setShareMsg(msg, isError = false) {
+      const el = document.getElementById("shareMsg");
+      el.textContent = msg;
+      el.style.color = isError ? "var(--danger)" : "var(--success)";
+    }
+
+    async function exportShareCode() {
+      saveAll();
+      const code = JSON.stringify(state);
+      const box = document.getElementById("shareCodeBox");
+      box.value = code;
+      try {
+        await navigator.clipboard.writeText(code);
+        setShareMsg("共有コードを作成してコピーしました！友達に送ってね。");
+      } catch (e) {
+        setShareMsg("共有コードを作成しました。枠内を長押ししてコピーしてください。");
+      }
+    }
+
+    function importShareCode() {
+      const raw = document.getElementById("shareCodeBox").value.trim();
+      if (!raw) {
+        setShareMsg("読み込む共有コードを貼り付けてください。", true);
+        return;
+      }
+
+      try {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed !== "object" || parsed === null) {
+          throw new Error("Invalid format");
+        }
+
+        state = {
+          title: typeof parsed.title === "string" ? parsed.title : defaultData.title,
+          tripDate: typeof parsed.tripDate === "string" ? parsed.tripDate : "",
+          budget: Number(parsed.budget) || 0,
+          packs: Array.isArray(parsed.packs) ? parsed.packs : [],
+          plans: Array.isArray(parsed.plans) ? parsed.plans : [],
+          costs: Array.isArray(parsed.costs) ? parsed.costs : [],
+          souvenirs: Array.isArray(parsed.souvenirs) ? parsed.souvenirs : [],
+          memo: typeof parsed.memo === "string" ? parsed.memo : ""
+        };
+
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        applyStateToInputs();
+        renderAll();
+        updateClock();
+        setShareMsg("友達のしおりデータを読み込みました！");
+      } catch (e) {
+        setShareMsg("コードの形が正しくないため読み込めませんでした。", true);
+      }
     }
 
     // --- 時計＆日程＆次予定カウントダウン ---
@@ -584,7 +663,6 @@
       document.getElementById("liveDate").textContent = `${y}/${m}/${d} (${w})`;
       document.getElementById("liveClock").textContent = `${hh}:${mm}:${ss}`;
 
-      // 出発日までの日数計算
       const daysBadge = document.getElementById("daysCountdown");
       if (!state.tripDate) {
         daysBadge.textContent = "日程未設定";
@@ -603,7 +681,6 @@
         }
       }
 
-      // 次の予定カウントダウン
       const nowMinutes = now.getHours() * 60 + now.getMinutes();
       const upcoming = state.plans
         .filter(p => !p.done && p.time && p.time.includes(":"))
@@ -871,10 +948,7 @@
 
     function resetDemo() {
       state = JSON.parse(JSON.stringify(defaultData));
-      document.getElementById("tripTitle").value = state.title;
-      document.getElementById("tripDate").value = "";
-      document.getElementById("budgetInput").value = state.budget;
-      document.getElementById("freeMemo").value = "";
+      applyStateToInputs();
       saveAll();
       renderAll();
       updateClock();
